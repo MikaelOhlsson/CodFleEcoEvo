@@ -623,7 +623,7 @@ simulation_ui <- nav_panel(
 
 # Documentation, written in about.md (in the app directory)
 about_ui <- nav_panel(
-  "About",
+  "Documentation",
   tags$style(HTML("
     .about-text { max-width: 60rem; padding: 0.5rem 1rem 2rem; }
     .about-text h2 { font-size: 1.5rem; margin-bottom: 1rem; }

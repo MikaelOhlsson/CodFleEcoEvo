@@ -1,32 +1,33 @@
-## About this app
+## Documentation
 
-This app explores the eco-evolutionary model of cod and flounder from the manuscript *Eco-evolutionary dynamics hinder recovery in harvested populations*. Cod mean body size evolves under selection from intrinsic growth, size-selective fishing, hypoxia, and competition with flounder. Fishing can push cod below the flounder's body size, after which competition from flounder may keep them small even once fishing stops: an eco-evolutionary trap.
+This application explores the eco-evolutionary model of cod and flounder from the manuscript *Eco-evolutionary dynamics hinder recovery in harvested populations*. Cod mean body size evolves under selection from intrinsic growth, size-dependent fishing, hypoxia, and competition with flounder. Fishing can push cod below the flounder's body size, after which competition from flounder may keep cod sizes small even after fishing stops. In other words, we get a critical transition creating an eco-evolutionary trap.
 
-The app has two tabs:
+The application has three tabs:
 
 - **Model overview** shows where the equilibria are and how they depend on fishing effort, computed directly from the model equations.
 - **Simulation** integrates the model over time, with fishing switched on during a chosen period, and animates the result.
+- **Documentation** displays this description.
 
-All parameters are set in the sidebar; both tabs update as soon as a parameter changes. **Reset to default parameters** restores the defaults listed at the bottom of this page.
+All model parameters are set in the sidebar; both tabs update as soon as a parameter changes. **Reset to default parameters** restores the defaults.
 
 
 ### The model
 
-Cod (density *N*<sub>C</sub>, mean body size μ<sub>C</sub>) and flounder (density *N*<sub>F</sub>, mean body size μ<sub>F</sub>) have normally distributed body sizes with standard deviations σ<sub>C</sub> and σ<sub>F</sub>. Body sizes are scaled so that the flounder's mean is μ<sub>F</sub> = 0. Flounder do not evolve (their heritability is zero), so μ<sub>F</sub> stays at 0 throughout.
+Cod have normally distributed body sizes with mean μ<sub>C</sub> and standard deviation σ<sub>C</sub>. Their population density is *N*<sub>C</sub>. Flounder are described similarly (mean μ<sub>F</sub>, standard deviation σ<sub>F</sub>, population density *N*<sub>F</sub>). Body sizes are scaled so that the flounder's mean is μ<sub>F</sub> = 0. Flounder do not evolve (their heritability is zero), so μ<sub>F</sub> stays at 0 throughout.
 
-The per capita growth rate of cod is the sum of four terms (Eq. 3 of the manuscript):
+The per capita growth rate of cod emerges as the sum of four terms:
 
-- **Intrinsic growth**, highest when cod mean size equals the optimal size *z*\*: ϱ(θ<sup>2</sup> − (*z*\* − μ<sub>C</sub>)<sup>2</sup> − σ<sub>C</sub><sup>2</sup>)/θ<sup>2</sup>;
-- **Fishing mortality**, a sigmoid function of body size with maximum η, inflection point φ and transition width τ;
-- **Hypoxic mortality**, a sigmoid with maximum κ, inflection point ζ and transition width ν;
-- **Competition**, −α<sub>CC</sub>*N*<sub>C</sub> − α<sub>CF</sub>*N*<sub>F</sub>. The competition coefficients decline with the difference in mean body size, with width ω (Eq. 5); α<sub>0</sub> sets their overall strength, and competition between species is further scaled by α<sub>I</sub>, the overlap in niche dimensions other than body size.
+1. **Intrinsic growth**, highest when cod mean size equals the optimal size *z*\* and described by a downward-facing parabola ϱ(θ<sup>2</sup> − (*z*\* − μ<sub>C</sub>)<sup>2</sup> − σ<sub>C</sub><sup>2</sup>)/θ<sup>2</sup> around that point.
+2. **Fishing mortality**, a sigmoid function of body size with maximum η, inflection point φ and transition width τ.
+3. **Hypoxic mortality**, a sigmoid with maximum κ, inflection point ζ and transition width ν.
+4. **Competition**, −α<sub>CC</sub>*N*<sub>C</sub> − α<sub>CF</sub>*N*<sub>F</sub>. The competition coefficients decline as a Gaussian function of the difference in mean body size, with width ω. α<sub>0</sub> sets their overall strength, and competition between species is further scaled by α<sub>I</sub>, the overlap in other, non-evolving niche dimensions different from body size.
 
-Cod mean body size changes as d*μ*<sub>C</sub>/d*t* = *h*<sup>2</sup><sub>C</sub> × (sum of the selection terms from these four processes) (Eq. 4).
+Cod mean body size changes as d*μ*<sub>C</sub>/d*t* = *h*<sup>2</sup><sub>C</sub> × (sum of the selection terms from these four processes).
 
-**Two versions of the model** can be chosen at the top of the sidebar:
+Two versions of the model can be chosen at the top of the sidebar:
 
-- **Fixed flounder density** (main text, Fig. 1): *N*<sub>F</sub> is a parameter.
-- **Dynamic flounder density** (Supporting Information, Fig. S2): flounder density follows the same kind of equation as cod, with their own intrinsic growth, hypoxia, fishing (effort η<sub>F</sub>), competition among flounder, and competition from cod. The *N*<sub>F</sub> slider then only sets the initial flounder density of simulations.
+- **Fixed flounder density:** *N*<sub>F</sub> is a parameter.
+- **Dynamic flounder density:** flounder density follows the same kind of equation as cod, with their own intrinsic growth, hypoxia, fishing (effort η<sub>F</sub>), competition among flounder, and competition from cod. The *N*<sub>F</sub> slider then only sets the initial flounder density of simulations.
 
 
 ### Model overview tab
