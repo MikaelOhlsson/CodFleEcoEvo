@@ -23,7 +23,7 @@ v <- 0.5^2 # Trait variance sigma^2
 rho <- 5 # Maximum intrinsic growth rate
 zstar <- 1 # Optimal body size
 eta <- 1 # Fishing effort (or kappa: maximum hypoxic mortality)
-phi <- 1.1 # Midpoint of fishing (or zeta: of hypoxic) mortality
+phi <- 1 # Midpoint of fishing (or zeta: of hypoxic) mortality
 
 cols <- c("steelblue", "goldenrod", "forestgreen")
 mu_range <- seq(-4, 6, l = 401)

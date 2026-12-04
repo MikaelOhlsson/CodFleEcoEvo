@@ -15,8 +15,190 @@ latex-tinytex: false
 ---
 
 
+## The full model
 
-The main governing equation for cod body size $\mu$ (Supporting Information, "Details of the eco-evolutionary model") reads
+The model tracks the population densities $N_i$ and mean body sizes $\mu_i$ (on a scaled logarithmic axis) of two competing species, indexed by $i$: cod ($i = C$), the focal species subject to size-selective fishing, and flounder ($i = F$), its competitor. Within each species, body sizes are normally distributed with constant variance $\sigma_i^2$. The dynamics are governed by the following equations:
+
+$$
+\frac{\text{d} N_i}{\text{d} t}
+= N_i \Bigg[ \underbrace{\frac{\varrho}{\theta^2}
+\left(\theta^2 - (z^*-\mu_i)^2 - \sigma_i^2 \right)}_{\text{intrinsic growth}}
+- \underbrace{\eta Q\left(\frac{\mu_i-\varphi}
+{\sqrt{2\sigma_i^2+\tau^2}}\right)}_{\text{fishing mortality}}
+- \underbrace{\kappa Q \left(\frac{\mu_i-\zeta}
+{\sqrt{2\sigma_i^2+\nu^2}}\right)}_{\text{hypoxic mortality}}
+- \underbrace{\sum_j \alpha_{ij} N_j}_{\text{resource comp.}} \Bigg] ,
+$$ {#eq-n}
+
+$$
+\begin{aligned}
+\frac{\text{d} \mu_i}{\text{d} t}
+&= h_i^2 \Bigg[
+\underbrace{\frac{2\varrho\sigma_i^2}{\theta^2}\left(z^*-\mu_i\right)}_{\text{selection from growth}} -
+\underbrace{\frac{\eta\sigma_i^2}{\sqrt{\pi(2\sigma_i^2+\tau^2)}}
+\exp\left( -\frac{(\mu_i-\varphi)^2}{2\sigma_i^2+\tau^2}\right)}_{\text{selection from fishing}}
+\\ & \qquad\qquad\quad -
+\underbrace{\frac{\kappa\sigma_i^2}{\sqrt{\pi(2\sigma_i^2+\nu^2)}}
+\exp\left( -\frac{(\mu_i-\zeta)^2}{2\sigma_i^2+\nu^2} \right)}_{\text{selection from hypoxia}}
++ \underbrace{\sum_j \frac{(\mu_i - \mu_j) \sigma_i^2}{\sigma_i^2 + \sigma_j^2 + \omega^2} \alpha_{ij} N_j}_{\text{selection from competition}} \Bigg] .
+\end{aligned}
+$$ {#eq-mu}
+
+Here $Q(z) = (\text{erf}(z) + 1)/2$ is a sigmoid function, $h_i^2$ is the heritability of body size in species $i$, and $\alpha_{ij}$ is the competitive effect of species $j$ on species $i$:
+
+$$
+\alpha_{ij}
+= \frac{\alpha_0}
+{\sqrt{2\pi(\sigma_i^2 + \sigma_j^2 + \omega^2)}}
+\exp \left( -\frac{(\mu_i - \mu_j)^2}
+{2(\sigma_i^2 + \sigma_j^2 + \omega^2)} \right)
+\times
+\begin{cases}
+1 & \text{if } i = j , \\
+\alpha_I & \text{otherwise.}
+\end{cases}
+$$ {#eq-alpha}
+
+The parameters are described in @tbl-params below.
+
+We will need the following packages:
+
+```{r}
+library(tidyverse) # Efficient data manipulation and plotting
+library(patchwork) # Joining plots in a grid
+library(nleqslv)   # Nonlinear equation solver (for computing equilibria)
+```
+
+## Functional forms of the model terms
+
+The dynamics are built from three simple functions of mean body size: a downward parabola (intrinsic growth), a sigmoid function (fishing and hypoxic mortality), and a Gaussian (competition). The figure below shows these functions, and how their shapes change with the model parameters. The top row shows the terms of the per capita growth rate in @eq-n; the bottom row shows the corresponding selection terms in @eq-mu. Each selection term equals $\sigma_i^2$ times the derivative of the term in the panel directly above. In each column, the width parameter of the function is varied (colours); all other parameters are held fixed. Dashed vertical lines mark location parameters ($z^*$, $\varphi$, $\zeta$), and dotted horizontal lines mark height parameters ($\varrho$, $\eta$, $\kappa$).
+
+We first set the parameters and compute the curves:
+
+```{r}
+# Cumulative normal written via the error function, (erf(z) + 1) / 2, as in
+# the manuscript:
+Q <- function(z) pnorm(sqrt(2) * z)
+
+# Parameters held fixed in the figure:
+v <- 0.5^2 # Trait variance sigma^2 (for both species)
+rho <- 5   # Maximum intrinsic growth rate
+zstar <- 1 # Optimal body size
+eta <- 1   # Fishing effort (or kappa: maximum hypoxic mortality)
+phi <- 1   # Midpoint of fishing (or zeta: of hypoxic) mortality
+
+mu_range <- seq(-4, 6, l = 401)  # Range of mean body sizes
+dmu_range <- seq(-5, 5, l = 401) # Range of body size differences
+
+# Intrinsic growth, varying theta
+d_growth <- crossing(mu = mu_range, par = c(3, 5, 8)) |>
+  mutate(term = rho * (par^2 - (zstar - mu)^2 - v) / par^2,
+         sel  = 2 * rho * v * (zstar - mu) / par^2)
+
+# Fishing or hypoxic mortality, varying tau (or nu)
+d_mort <- crossing(mu = mu_range, par = c(0.5, 2, 4)) |>
+  mutate(s    = sqrt(2 * v + par^2),
+         term = eta * Q((mu - phi) / s),
+         sel  = eta * v * exp(-(mu - phi)^2 / s^2) / sqrt(pi * s^2))
+
+# Resource competition per unit alpha_0 N_j (with alpha_I = 1), varying omega;
+# the competitor's trait variance is set equal to that of the focal species
+d_comp <- crossing(mu = dmu_range, par = c(0.5, 1, 2)) |>
+  mutate(s2   = 2 * v + par^2,
+         term = exp(-mu^2 / (2 * s2)) / sqrt(2 * pi * s2),
+         sel  = mu * v / s2 * term)
+```
+
+Next, we define some helper functions for plotting:
+
+```{r}
+cols <- c("steelblue", "goldenrod", "forestgreen") # Colours for the widths
+font_size <- 12
+
+# Plot one term (y) of the data d as a function of mu, coloured by width
+plot_fn <- function(d, y, xlab, ylab, collab, legend = TRUE) {
+  ggplot(d, aes(x = mu, y = {{y}}, colour = as_factor(par))) +
+    geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.3) +
+    geom_line(linewidth = 0.7) +
+    scale_colour_manual(values = cols) +
+    labs(x = xlab, y = ylab, colour = collab) +
+    theme_bw(base_size = font_size) +
+    theme(panel.grid = element_blank(),
+          legend.position = if (legend) "top" else "none",
+          legend.margin = margin(0, 0, -4, 0),
+          legend.key.width = unit(1.2, "lines"))
+}
+
+# Dashed vertical line and label marking a location parameter
+mark_location <- function(x, label, y, hjust = -0.15) {
+  list(geom_vline(xintercept = x, linetype = "dashed", colour = "grey50"),
+       annotate("text", x = x, y = y, label = label, parse = TRUE,
+                hjust = hjust, colour = "grey30", size = font_size / .pt))
+}
+
+# Dotted horizontal line and label marking a height parameter
+mark_height <- function(y, label, x, vjust = 1.4, parse = TRUE) {
+  list(geom_hline(yintercept = y, linetype = "dotted", colour = "grey50"),
+       annotate("text", x = x, y = y, label = label, parse = parse,
+                hjust = 0, vjust = vjust, colour = "grey30",
+                size = font_size / .pt))
+}
+```
+
+Creating the individual panels:
+
+```{r}
+mu_lab <- expression("Mean body size," ~ mu[i])
+dmu_lab <- expression("Body size difference," ~ mu[i] - mu[j])
+mort_par <- expression("Width," ~ tau ~ "(or" ~ nu * ")")
+
+p_growth <- d_growth |>
+  plot_fn(term, mu_lab, "Intrinsic growth", expression("Width," ~ theta)) +
+  mark_location(zstar, "italic(z) * \"*\"", y = -7.5) +
+  mark_height(rho, "ϱ", x = min(mu_range), parse = FALSE)
+
+p_mort <- d_mort |>
+  plot_fn(term, mu_lab, "Fishing (or hypoxic) mortality", mort_par) +
+  mark_location(phi, "phi ~ \"(or\" ~ zeta * \")\"", y = 0.08) +
+  mark_height(eta, "eta ~ \"(or\" ~ kappa * \")\"", x = min(mu_range))
+
+p_comp <- d_comp |>
+  plot_fn(term, dmu_lab, expression("Resource competition," ~
+                                      alpha[ij] / alpha[0]),
+          expression("Width," ~ omega))
+
+p_growth_sel <- d_growth |>
+  plot_fn(sel, mu_lab, "Selection from growth", NULL, legend = FALSE) +
+  mark_location(zstar, "italic(z) * \"*\"", y = -1.2)
+
+p_mort_sel <- d_mort |>
+  plot_fn(sel, mu_lab, "Selection from fishing (or hypoxia)", NULL,
+          legend = FALSE) +
+  mark_location(phi, "phi ~ \"(or\" ~ zeta * \")\"", y = 0.14, hjust = -0.6)
+
+p_comp_sel <- d_comp |>
+  plot_fn(sel, dmu_lab, "Selection from competition", NULL, legend = FALSE)
+```
+
+Putting it all together:
+
+```{r}
+#| out-width: 100%
+#| fig-width: 9.5
+#| fig-height: 6
+#| dev: svg
+
+show(
+  (p_growth + p_mort + p_comp) /
+    (p_growth_sel + p_mort_sel + p_comp_sel) +
+    plot_annotation(tag_levels = "A")
+)
+```
+
+
+## The simplified model
+
+To analyze the model, we simplify it by assuming that flounder density is held constant at some fixed value $N_F$, and that flounder body size does not evolve ($h_F^2 = 0$), so that its mean $\mu_F = 0$ is a constant parameter as well. Writing $\mu = \mu_C$ for cod mean body size, @eq-mu for cod then no longer depends on cod density $N_C$: the only term containing $N_C$ is the one describing selection from competition within cod, and it vanishes because its factor $\mu_C - \mu_C$ is zero. The eco-evolutionary dynamics therefore reduce to a single equation for cod body size, whose terms are those in the bottom row of the figure above:
 
 $$
 \begin{aligned}
@@ -62,16 +244,13 @@ Its parameters, with their respective names in R, default values, and descriptio
 | $\alpha_0$   | `alpha0` | $1/\sqrt{2}$ | Baseline competition from body size          |
 | $\alpha_I$   | `alphaI` | $1/2$        | Competition from traits other than body size |
 
+: Parameters and their values {#tbl-params}
 
-To implement the model of @eq-m, we first load some packages:
 
-```{r}
-library(tidyverse) # Efficient data manipulation and plotting
-library(patchwork) # Joining plots in a grid
-library(nleqslv)   # Nonlinear equation solver (for computing equilibria)
-```
 
-We then define a function to compute $\text{d}\mu / \text{d}t$:
+## Model dynamics
+
+We define a function to compute $\text{d}\mu / \text{d}t$:
 
 ```{r}
 # Rate of change of cod body mass, as a function of the body mass m itself
@@ -314,4 +493,3 @@ tibble(m = seq(-2.0, 2.0, l = 201)) |>
         axis.text = element_blank(),
         axis.ticks = element_blank())
 ```
-

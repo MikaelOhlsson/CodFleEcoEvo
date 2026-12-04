@@ -104,7 +104,7 @@ organize_results <- function(sol, pars) {
     # Separate columns for n (densities) and m (trait means):
     pivot_wider(names_from = type, values_from = value) |>
     # Recode species 1 to "cod", and species 2 to "flounder":
-    mutate(species = case_match(species, 1 ~ "cod", 2 ~ "flounder"))
+    mutate(species = recode_values(species, 1 ~ "cod", 2 ~ "flounder"))
 }
 
 
@@ -249,8 +249,8 @@ Finally, we plot the results (Figure S2):
 
 ```{r}
 #| fig-width: 6.2
-#| fig-height: 4.6
-#| out-width: 100%
+#| fig-height: 8
+#| out-width: 80%
 
 bifurcation_data |>
   unnest(sol) |>
@@ -268,7 +268,7 @@ bifurcation_data |>
   # One panel for the mean body size and one for the biomass of cod:
   pivot_longer(c(m, n), names_to = "variable", values_to = "value") |>
   filter(!is.na(value)) |>
-  mutate(variable = case_match(
+  mutate(variable = recode_values(
     variable,
     "m" ~ "Mean~trait~value*','~mu",
     "n" ~ "Cod~biomass*','~N[C]"
