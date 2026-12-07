@@ -14,6 +14,8 @@ knitr:
     warning: false
     fig-align: center
 latex-tinytex: false
+editor_options: 
+  chunk_output_type: console
 ---
 
 
@@ -171,8 +173,7 @@ gg_biomass <- cod_fle_index |>
   geom_ribbon(alpha = 0.2, color = NA) +
   scale_x_continuous(limits = c(1978,2023)) +
   facet_wrap(. ~ species, scales = "free_y") +
-  labs(x = "Year", y = "Biomass estimate (1000 t)",
-       color = "Species", fill = "Species") +
+  labs(x = "Year", y = "Biomass estimate (1000 t)") +
   theme_bw() +
   theme(panel.grid = element_blank(),
         strip.background = element_rect(fill = "white", colour = "black"),
@@ -181,12 +182,12 @@ gg_biomass <- cod_fle_index |>
         axis.ticks.x = element_blank())
 
 
-plot_grid(
-  gg_biomass, gg_size_change, 
-  ncol = 1, 
-  rel_heights = c(0.45,0.55), 
-  labels = c("A", "B")
-)
+# plot_grid(
+#   gg_biomass, gg_size_change, 
+#   ncol = 1, 
+#   rel_heights = c(0.45,0.55)#, 
+#   #labels = c("A", "B")
+# )
 ```
 
 
@@ -302,7 +303,7 @@ stom_count_data <- new_stom_data |>
     paste0("cod_", cut(pred_length, cod_length_categories)),
     paste0("flounder_", cut(pred_length, fle_length_categories))
   )) |>
-  select(predator_code, year_agg, quarter, predator_length_class, pred_ID) |>
+  dplyr::select(predator_code, year_agg, quarter, predator_length_class, pred_ID) |>
   distinct() |>
   group_by(predator_code, year_agg, quarter, predator_length_class) |>
   count() |> 
@@ -375,7 +376,7 @@ Cod dietary transition from invertebrates to fish diet over time, divided in dis
 
 cod_length_categories_coarse <- c(10, 20, 25, 30, 40, 50, Inf)
 
-new_stom_data |>
+gg_diet <- new_stom_data |>
   mutate(year_agg = as.character(cut(year, year_brackets, dig.lab = 10))) |>
   mutate(quarter = lubridate::quarter(month)) |> 
   filter(quarter %in% c(1, 4) & 
@@ -393,7 +394,7 @@ new_stom_data |>
     fish = `other Chord` + Clupeidae + `Clupea harengus` + `Gadus morhua` +
       `Sprattus sprattus` + `Platichthys flesus` + Gobiidae
   ) |>
-  select(invert, fish, year, predator_length_class) |>
+  dplyr::select(invert, fish, year, predator_length_class) |>
   mutate(
     invert = invert / (invert + fish),
     fish = 1 - invert,
@@ -533,13 +534,13 @@ tmp_half <-
     .r == 6 ~ "(2008,2014]",
     .r == 7 ~ "(2014,2023]"
   )) |>
-  select(!predator_code & !.r) |>
+  dplyr::select(!predator_code & !.r) |>
   # Join with empty-values tibble to add missing prey instances:
   full_join(
     w_empty,
     by = join_by(predator_length_class, species_group, year_agg, quarter)
   ) |>
-  select(!w_sum.y) |>
+  dplyr::select(!w_sum.y) |>
   rename(w_sum = w_sum.x) |>
   # Set missing prey stomach weight to zero:
   mutate(w_sum = ifelse(is.na(w_sum), 0, w_sum)) |>
@@ -603,28 +604,258 @@ mori_df <- mori_fn |>
   )) 
 ```
 
-First quarter is in the first row; fourth quarter is in the second row:
+## Empirical overview
 
 ```{r}
-#| fig-width: 7.3
-#| fig-height: 6
+#| label: fig-empirical-overview
+#| fig-width: 7.09
+#| fig-height: 8.86
 #| out-width: 100%
 
-mori_df |>
-  ggplot(aes(y = cod, x = flounder, fill = mori_value, label = mori_value)) +
-  geom_tile() +
-  scale_fill_gradient2(
-    low = "lightgreen", mid = "steelblue2", high = "darkred", midpoint = 0.72
+# Common layout for figs.
+theme_manuscript <- function() {
+  theme_bw(base_size = 9) +
+    theme(
+      panel.grid = element_blank(),
+      panel.border = element_rect(colour = "grey30", linewidth = 0.35),
+      panel.spacing = grid::unit(2, "mm"),
+      strip.background = element_rect(
+        fill = "grey95", colour = "grey30", linewidth = 0.35
+      ),
+      strip.text = element_text(size = 7.5, margin = margin(3, 2, 3, 2)),
+      axis.text = element_text(size = 7, colour = "grey15"),
+      axis.title = element_text(size = 8.5),
+      axis.ticks.length = grid::unit(1.2, "mm"),
+      plot.title = element_text(size = 10, face = "bold",
+                                margin = margin(b = 4)),
+      plot.subtitle = element_text(size = 8.5, margin = margin(b = 4)),
+      legend.position = "bottom",
+      legend.title = element_text(size = 8),
+      legend.text = element_text(size = 7.5),
+      legend.margin = margin(0, 0, 0, 0),
+      legend.box.spacing = grid::unit(1, "mm"),
+      plot.margin = margin(4, 5, 4, 5)
+    )
+}
+
+order_species <- function(x) {
+  key <- stringr::str_to_lower(stringr::str_squish(as.character(x)))
+
+  label <- dplyr::case_when(
+    key %in% c("cod", "gadus morhua") ~ "Cod",
+    key %in% c("flounder", "fle", "platichthys flesus") ~ "Flounder",
+    TRUE ~ NA_character_
+  )
+
+  if (any(is.na(label))) {
+    stop(
+      "Unknown values in species: ",
+      paste(unique(as.character(x[is.na(label)])), collapse = ", ")
+    )
+  }
+
+  factor(label, levels = c("Cod", "Flounder"))
+}
+
+year_breaks <- seq(1980, 2020, by = 10)
+
+# A. Biomass
+p_a <- gg_biomass
+p_a$data$species <- order_species(p_a$data$species)
+
+p_a <- suppressMessages(
+  p_a +
+    scale_x_continuous(limits = c(1978, 2023), breaks = year_breaks)
+)
+
+p_a <- p_a +
+  labs(title = "A  Biomass", y = "Biomass (1,000 t)") +
+  theme_manuscript() +
+  theme(
+    axis.title.x = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+# B. Length, mean and 95th percentile
+p_b <- gg_size_change
+p_b$data$species <- order_species(p_b$data$species)
+
+p_b <- p_b +
+  scale_x_continuous(limits = c(1978, 2023), breaks = year_breaks) +
+  labs(
+    title = "B  Body length",
+    x = "Year",
+    y = "Length (cm)",
+    colour = NULL
   ) +
-  facet_grid(quarter.x ~ year_agg.x) +
-  theme_bw() +
-  theme(panel.grid = element_blank(),
-        strip.background = element_rect(fill = "white", colour = "black"),
-        axis.text.x = element_text(angle = 30, hjust = 1, vjust = 1),
-        legend.position = "bottom",
-        legend.margin = margin(t = -7)) +
-  labs(fill = "Horn-Morisita dietary distance index \n",
-       y = "Cod length (cm)",
-       x = "Flounder length (cm)")
+  scale_colour_manual(
+    values = c("Mean" = "#0072B2", "95 percentile" = "#D55E00"),
+    breaks = c("Mean", "95 percentile"),
+    labels = c("Mean", "95th percentile")
+  ) +
+  theme_manuscript()
+
+# C. Dietary weight proportions. Six length classes, three panels per row
+diet_classes <- c("10-20", "20-25", "25-30", "30-40", "40-50", "50+")
+
+p_c <- gg_diet
+p_c$data$predator_length_class <- factor(
+  p_c$data$predator_length_class,
+  levels = diet_classes,
+  labels = c("10–20 cm", "20–25 cm", "25–30 cm",
+             "30–40 cm", "40–50 cm", ">50 cm")
+)
+
+p_c <- p_c +
+  facet_wrap(vars(predator_length_class), ncol = 3, scales = "fixed") +
+  labs(
+    title = "C  Cod diet composition",
+    x = "Year",
+    y = "Dietary weight proportion",
+    colour = NULL
+  ) +
+  scale_colour_manual(
+  values = c(
+    "Fish" = "steelblue",
+    "Invertebrate" = "darkgoldenrod2"
+  ),
+  breaks = c("Fish", "Invertebrate"),
+  labels = c("Fish", "Invertebrates")
+) +
+  theme_manuscript()
+
+# D - dietary distance
+cod_periods <- c(
+  "1962-1978", "1979-1990", "1991-2000",
+  "2001-2008", "2009-2014", "2015-2023"
+)
+
+has_diet <- function(x) {
+  any(is.finite(x$w_sum) & x$w_sum > 0)
+}
+
+mori_plot_data <- mori_df |>
+  mutate(
+    quarter_label = factor(
+      quarter.x,
+      levels = c("Q1", "Q4"),
+      labels = c("First quarter (Jan–Mar)", "Fourth quarter (Oct–Dec)")
+    ),
+    cod_period = factor(year_agg.x, levels = cod_periods),
+    cod = factor(
+      cod,
+      levels = c("< 10", "10-15", "15-20", "20-25",
+                 "25-30", "30-40", "40-50", "50+"),
+      labels = c("≤10", "10–15", "15–20", "20–25",
+                 "25–30", "30–40", "40–50", ">50")
+    ),
+    flounder = factor(
+      flounder,
+      levels = c("< 20", "20-30", "30+"),
+      labels = c("≤20", "20–30", ">30")
+    ),
+    distance = if_else(
+      purrr::map_lgl(data.x, has_diet) &
+        purrr::map_lgl(data.y, has_diet) &
+        is.finite(mori_value),
+      mori_value,
+      NA_real_
+    )
+  )
+
+make_mori_panel <- function(data, quarter, title) {
+  plot_data <- data |> filter(quarter_label == quarter)
+
+  ggplot(plot_data, aes(x = flounder, y = cod, fill = distance)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    facet_grid(cols = vars(cod_period), drop = FALSE) +
+    scale_x_discrete(drop = FALSE, na.translate = FALSE) +
+    scale_y_discrete(drop = FALSE, na.translate = FALSE) +
+    scale_fill_viridis_c(
+      option = "D",
+      direction = -1,
+      limits = c(0.5, 1),
+      breaks = seq(0, 1, by = 0.25),
+      na.value = "grey90",
+      guide = guide_colourbar(
+        barwidth = grid::unit(30, "mm"),
+        barheight = grid::unit(2.5, "mm")
+      )
+    ) +
+    labs(
+      title = title,
+      subtitle = quarter,
+      x = "Flounder length (cm)",
+      y = "Cod length (cm)",
+      fill = "Horn–Morisita distance"
+    ) +
+    theme_manuscript() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.title = element_text(
+            size = 8,
+            margin = margin(r = 8, b = 4, unit = "pt")
+          )
+    )
+}
+
+p_d <- make_mori_panel(
+  mori_plot_data,
+  quarter = "Fourth quarter (Oct–Dec)",
+  title = "D  Dietary distance"
+)
+
+fig_mori_q1 <- make_mori_panel(
+  mori_plot_data,
+  quarter = "First quarter (Jan–Mar)",
+  title = "Dietary distance"
+)
+
+# Plot size/alignment adjustments
+p_ab <- cowplot::plot_grid(
+  p_a, p_b,
+  ncol = 1,
+  align = "v",
+  axis = "lr",
+  rel_heights = c(0.44, 0.56)
+)
+
+fig_empirical <- cowplot::plot_grid(
+  p_ab, p_c, p_d,
+  ncol = 1,
+  rel_heights = c(1.20, 1.05, 0.90)
+)
+
+fig_empirical
 ```
 
+## Supplement: first-quarter dietary distance
+
+```{r}
+#| label: fig-mori-first-quarter
+#| fig-width: 7.09
+#| fig-height: 2.85
+#| out-width: 100%
+
+fig_mori_q1
+```
+
+```{r merged-save}
+# dir.create("../figures", showWarnings = FALSE)
+# 
+# ggsave(
+#   "../figures/empirical_overview.pdf",
+#   plot = fig_empirical,
+#   width = 180, height = 225, units = "mm",
+#   device = grDevices::cairo_pdf,
+#   bg = "white"
+# )
+# 
+# ggsave(
+#   "../figures/dietary_distance_first_quarter.pdf",
+#   plot = fig_mori_q1,
+#   width = 180, height = 72.4, units = "mm",
+#   device = grDevices::cairo_pdf,
+#   bg = "white"
+# )
+```
