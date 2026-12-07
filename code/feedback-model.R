@@ -1,93 +1,18 @@
----
-title: "Comparing the cod-flounder eco-evolutionary model with- and without feedbacks"
-format:
-  html:
-    theme: cosmo
-    embed-resources: true
-knitr:
-  opts_chunk:
-    eval: true
-    echo: true
-    message: false
-    warning: false
-    fig-align: center
-latex-tinytex: false
----
+# Figures S1 and S2 of the Supporting Information: trait overlap in a
+# two-dimensional trait space, and bifurcation diagrams of the full model, with
+# and without cod-to-flounder feedbacks.
+# The figures are saved as figures/fig-SI-overlap.pdf and
+# figures/fig-SI-bifurcation.pdf.
+# Note: computing the bifurcation diagrams takes several minutes.
 
-
-
-Here we reproduce Figures S1 and S2 in the Supporting Information. First we load some packages:
-
-```{r}
 library(tidyverse) # Efficient data manipulation and plotting
 library(deSolve)   # Integrating systems of differential equations
-```
+library(here)      # Paths relative to the project root
 
-Then we define functions which implement and integrate the dynamical equations:
-
-```{r}
-# Sigmoid function: 0 at -inf, 1 at +inf, with inflection point = 1/2 at 0
-Q <- function(z) pnorm(sqrt(2) * z)
+source(here("code", "model.R")) # eqs(), generate_params()
 
 
-# Compute effective intrinsic growth rates from the mean traits (m)
-# and the list of parameter values (pars)
-effective_intr_growth <- function(m, pars) {
-  v <- pars$sigma^2 # Trait variances
-  # Components of effective intrinsic growth:
-  growth <- pars$rho*(pars$theta^2 - (pars$zstar - m)^2 - v) / pars$theta^2
-  fishing <- pars$eta*Q((m - pars$phi) / sqrt(2*v + pars$tau^2))
-  hypoxia <- pars$kappa*Q((m - pars$zeta) / sqrt(2*v + pars$nu^2))
-  growth - fishing - hypoxia
-}
-
-
-# Compute rate of trait change from growth, from the mean traits (m)
-# and the list of parameter values (pars)
-effective_evo_growth <- function(m, pars) {
-  v <- pars$sigma^2 # Trait variances
-  # Components of trait effects of (effective) intrinsic growth:
-  growth_evo <- 2*pars$rho*v*(pars$zstar - m) / pars$theta^2
-  fishing_evo <- pars$eta*v*exp(-(m-pars$phi)^2/(2*v + pars$tau^2)) /
-    sqrt(pi*(2*v + pars$tau^2))
-  hypoxia_evo <- pars$kappa*v*exp(-(m-pars$zeta)^2/(2*v + pars$nu^2)) /
-    sqrt(pi*(2*v + pars$nu^2))
-  growth_evo - fishing_evo - hypoxia_evo
-}
-
-
-# Competition & trait change matrices, from the mean traits (m)
-# and the list of parameter values (pars)
-competition <- function(m, pars) {
-  dm <- outer(m, m, FUN = `-`) # Difference matrix of trait means
-  v <- pars$sigma^2 # Trait variances
-  sv <- outer(v, v, FUN = `+`) # Sum matrix of trait variances
-  alpha_other_dim <- pars$alpha0 * # Competition from overlap in
-    matrix(c(1, pars$alphaI, pars$alphaI, 1), 2, 2) # non-body size traits
-  alpha <- alpha_other_dim * exp(-dm^2/(2*(sv + pars$w^2))) /
-    sqrt(2*pi*(sv + pars$w^2))
-  beta <- alpha*v*(-dm) / (sv + pars$w^2)
-  list(alpha = alpha, beta = beta)
-}
-
-
-# Right hand side of dynamical equations
-eqs <- function(time, state, pars) {
-  n <- state[1:2] # Species densities
-  # If no cod-to-flounder feedback, set flounder density to a constant:
-  if (pars$feedback == "no feedback") n[2] <- pars$Fpop
-  m <- state[3:4] # Species trait means
-  b <- effective_intr_growth(m, pars) # (Effective) intrinsic growth
-  g <- effective_evo_growth(m, pars) # Trait effects of intrinsic growth
-  coeff <- competition(m, pars) # Ingredients for effects of competition
-  # Dynamical equations:
-  dndt <- n * (b - drop(coeff$alpha %*% n)) # Equations for abundances
-  # If no cod-to-flounder feedback, flounder density does not change:
-  if (pars$feedback == "no feedback") dndt[2] <- 0
-  dmdt <- pars$h2 * drop(g - coeff$beta %*% n) # Equations for trait means
-  list(c(dndt, dmdt))
-}
-
+# Integrating the full model -----------------------------------------------
 
 # Put integration results in a tidy table
 organize_results <- function(sol, pars) {
@@ -104,9 +29,9 @@ organize_results <- function(sol, pars) {
     # Separate columns for n (densities) and m (trait means):
     pivot_wider(names_from = type, values_from = value) |>
     # Recode species 1 to "cod", and species 2 to "flounder":
-    mutate(species = recode_values(species, 1 ~ "cod", 2 ~ "flounder"))
+    mutate(species = case_when(species == 1 ~ "cod",
+                               species == 2 ~ "flounder"))
 }
-
 
 # Integrate equations, where initial conditions are given in a table
 # formatted just like the final output (makes repeated integration easier)
@@ -118,11 +43,10 @@ integrate_scenario <- function(pars, init_cond, tseq, model = eqs) {
     organize_results(pars)
 }
 
-
 # Generate data for a sequence of fishing efforts, always using
 # the final state of the previous run as initial conditions for the next
 bifurcation_sim <- function(init_cond, fishing_efforts, pars,
-                             tseq = seq(0, 1000, by = 1)) {
+                            tseq = seq(0, 1000, by = 1)) {
   state <- init_cond |> mutate(fishing_effort = fishing_efforts[1])
   last_state <- state
   for (eta in fishing_efforts) {
@@ -138,38 +62,11 @@ bifurcation_sim <- function(init_cond, fishing_efforts, pars,
 }
 
 
-generate_params <- function(h2 = c(0.5, 0), rho = 5, sigma = c(0.5, 0.5),
-                            theta = 5, zstar = 1, eta = 0, phi = 1.1,
-                            tau = 2, kappa = 1, zeta = 1, nu = 1.5,
-                            Fpop = 10, w = 1, alpha0 = 1, alphaI = 0.5,
-                            feedback = "with feedback") {
-  list(
-    h2       = h2, # Heritabilities; set 2nd entry to 0 for no flounder evo
-    rho      = rho,
-    sigma    = sigma, # Vector of trait standard deviations for cod & flounder
-    theta    = theta,
-    zstar    = zstar,
-    eta      = eta,
-    phi      = phi,
-    tau      = tau,
-    kappa    = kappa,
-    zeta     = zeta,
-    nu       = nu,
-    Fpop     = Fpop, # Flounder population density in no-feedback model
-    w        = w,
-    alpha0   = alpha0,
-    alphaI   = alphaI,
-    feedback = feedback # Set to "no feedback" for no cod-to-flounder effects
-  )
-}
-```
+# Figure S1: trait overlap -------------------------------------------------
 
-The parameter $\alpha_I$ measures competition from trait overlap in other, unmodeled traits that are not body size and are therefore not evolving. For one such latent trait, Figure S1 illustrates this (reproduced below):
-
-```{r}
-#| fig-width: 8
-#| fig-height: 2.3
-#| out-width: 100%
+# The parameter alpha_I measures competition from trait overlap in other,
+# unmodeled traits that are not body size and are therefore not evolving.
+# This figure illustrates it for one such latent trait.
 
 # Create data frame with points on the perimeter of an ellipse
 # Input:
@@ -190,9 +87,9 @@ ellipse_frame <- function(m = rep(0, 2), P = diag(2), p = 0.95, res = 101) {
            y = map_dbl(perim, \(p) p[2]) + m[2], .keep = "none")
 }
 
-
-tibble(cod_mean = list(c(2, -1), c(0, -1), c(-2, -1)),
-       flounder_mean = list(c(0, 1), c(0, 1), c(0, 1))) |>
+fig_overlap <-
+  tibble(cod_mean = list(c(2, -1), c(0, -1), c(-2, -1)),
+         flounder_mean = list(c(0, 1), c(0, 1), c(0, 1))) |>
   mutate(cod_body = map_dbl(cod_mean, \(x) x[1])) |>
   mutate(Cod = map(cod_mean, ellipse_frame)) |>
   mutate(Flounder = map(flounder_mean, ellipse_frame)) |>
@@ -222,17 +119,21 @@ tibble(cod_mean = list(c(2, -1), c(0, -1), c(-2, -1)),
   theme(panel.grid = element_blank(),
         axis.ticks = element_blank(),
         axis.text = element_blank())
-```
 
-We compute the bifurcation diagrams, both for the basic no-feedback model and the full model:
+ggsave(here("figures", "fig-SI-overlap.pdf"), fig_overlap,
+       width = 7, height = 2, device = cairo_pdf)
 
-```{r}
+
+# Figure S2: bifurcation diagrams ------------------------------------------
+
+# Compute the bifurcation diagrams, both for the basic no-feedback model and
+# the full model:
 bifurcation_data <-
   crossing(
     # Initialize very first simulation with these initial conditions:
     init_cond = list(tibble(species = c("cod", "flounder"),
-                           n = c(10, 10),
-                           m = c(1, 0))),
+                            n = c(10, 10),
+                            m = c(1, 0))),
     # Gradually increase, then decrease back the fishing effort:
     fishing_efforts = list(c(seq(0, 3, by = 0.01),
                              seq(3, 0, by = -0.01)[-1])),
@@ -243,16 +144,9 @@ bifurcation_data <-
   mutate(pars = map(feedback, \(x) generate_params(feedback = x))) |>
   # Repeatedly integrate models while fishing effort is varied:
   mutate(sol = pmap(list(init_cond, fishing_efforts, pars), bifurcation_sim))
-```
 
-Finally, we plot the results (Figure S2):
-
-```{r}
-#| fig-width: 6.2
-#| fig-height: 8
-#| out-width: 80%
-
-bifurcation_data |>
+fig_bifurcation <-
+  bifurcation_data |>
   unnest(sol) |>
   filter(species == "cod") |>
   mutate(species = case_when(
@@ -268,10 +162,9 @@ bifurcation_data |>
   # One panel for the mean body size and one for the biomass of cod:
   pivot_longer(c(m, n), names_to = "variable", values_to = "value") |>
   filter(!is.na(value)) |>
-  mutate(variable = recode_values(
-    variable,
-    "m" ~ "Mean~trait~value*','~mu",
-    "n" ~ "Cod~biomass*','~N[C]"
+  mutate(variable = case_when(
+    variable == "m" ~ "Mean~trait~value*','~mu",
+    variable == "n" ~ "Cod~biomass*','~N[C]"
   )) |>
   mutate(variable = fct_relevel(variable, "Mean~trait~value*','~mu")) |>
   ggplot(aes(x = fishing_effort, y = value,
@@ -297,5 +190,6 @@ bifurcation_data |>
         strip.text = element_text(size = rel(1)),
         legend.position = "bottom",
         legend.box.spacing = unit(0, "pt"))
-```
 
+ggsave(here("figures", "fig-SI-bifurcation.pdf"), fig_bifurcation,
+       width = 5, height = 6.39, device = cairo_pdf)

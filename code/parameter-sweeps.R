@@ -1,49 +1,23 @@
 # Parameter sweeps of the tipping point in cod body size.
-# Run from the repository root; figures are saved to figures/.
+# The figure is saved as figures/fig-sweep-alphaI-kappa.pdf.
 
-library(tidyverse)
-library(patchwork)
+library(tidyverse) # Efficient data manipulation and plotting
+library(patchwork) # Joining plots in a grid
+library(here)      # Paths relative to the project root
 
 
-# Model --------------------------------------------------------------------
+source(here("code", "model.R")) # selection() and the Fig. 1 parameter values
 
-# Fig. 1 parameter values (see markdown/cod-flounder-basic.qmd):
-pars_fig1 <- list(
-  mF     = 0,          # Flounder mean (scaled) body size
-  rho    = 5,          # Maximum intrinsic growth rate
-  s      = 0.5,        # Cod body size standard deviation
-  sF     = 0.5,        # Flounder body size standard deviation
-  theta  = 5,          # Trait range where population growth is possible
-  zstar  = 1,          # Optimal body size for cod
-  phi    = 1,          # Fishing inflection point
-  tau    = 0.5,        # Fishing transition width
-  kappa  = 2,          # Hypoxic effect intensity
-  zeta   = 1,          # Hypoxic effect inflection point
-  nu     = 1.5,        # Hypoxic effect transition width
-  Fpop   = 12,         # Flounder population density
-  w      = 0.33,       # Competition width of body size
-  alpha0 = 1/sqrt(2),  # Baseline competition from body size
-  alphaI = 0.5         # Competition from traits other than body size
-)
+pars_fig1 <- basic_params()
 
-# Selection from fishing per unit fishing effort, B(mu) (without the h2)
-sel_fishing <- function(m, p) {
-  with(p, s^2 / sqrt(pi*(2*s^2 + tau^2)) * exp(-(m - phi)^2 / (2*s^2 + tau^2)))
+
+# Fishing effort at which mu is an equilibrium: H(mu) = A(mu) / B(mu), where
+# A is all selection other than fishing (growth, hypoxia, and competition),
+# and B is the selection against large size from fishing per unit effort
+H <- function(m, p) {
+  sel <- do.call(selection, c(list(m = m), modifyList(p, list(eta = 1))))
+  (sel$growth + sel$hypoxia + sel$competition) / -sel$fishing
 }
-
-# All other selection, A(mu): growth, hypoxia, and competition (without h2)
-sel_other <- function(m, p) {
-  with(p, {
-    S <- s^2 + sF^2 + w^2
-    2*rho*s^2 / theta^2 * (zstar - m) -
-      kappa*s^2 / sqrt(pi*(2*s^2 + nu^2)) * exp(-(m - zeta)^2 / (2*s^2 + nu^2)) +
-      s^2*Fpop*alpha0*alphaI*(m - mF) / sqrt(2*pi*S^3) *
-      exp(-(m - mF)^2 / (2*S))
-  })
-}
-
-# Fishing effort at which mu is an equilibrium
-H <- function(m, p) sel_other(m, p) / sel_fishing(m, p)
 
 
 # Tipping points -----------------------------------------------------------
@@ -154,4 +128,5 @@ p_ak_etacrit <- ggplot(sweep_ak, aes(x = alphaI, y = kappa)) +
 
 fig_ak <- p_ak_regime + p_ak_etacrit + plot_annotation(tag_levels = "A")
 
-ggsave("figures/fig-sweep-alphaI-kappa.pdf", fig_ak, width = 9, height = 5.5)
+ggsave(here("figures", "fig-sweep-alphaI-kappa.pdf"), fig_ak,
+       width = 9, height = 5.5)

@@ -1,92 +1,73 @@
----
-title: "Cod-flounder empirical data"
-format:
-  html:
-    theme: cosmo
-    embed-resources: true
-    toc: true
-    toc-depth: 3
-knitr:
-  opts_chunk:
-    eval: true
-    echo: true
-    message: false
-    warning: false
-    fig-align: center
-latex-tinytex: false
-editor_options: 
-  chunk_output_type: console
----
+# Empirical data: the overview figure of the main text (biomass, body
+# length, cod diet composition, and cod-flounder dietary distance), the
+# first-quarter dietary distance figure of the Supporting Information, and two
+# figures summarizing the stomach content data.
+# The figures are saved in figures/.
+
+library(tidyverse)    # Efficient data manipulation and plotting
+library(ggh4x)        # Nested facets
+library(cowplot)      # Joining plots in a grid
+library(RColorBrewer) # Colour palettes
+library(abdiv)        # Horn-Morisita index
+library(here)         # Paths relative to the project root
+
+# Let cowplot measure text with Cairo, which handles the en dashes in labels:
+set_null_device("cairo")
 
 
-
-## Loading data
-
-```{r}
-library(factoextra)
-library(ggh4x)
-library(ggpubr)
-library(cowplot)
-library(RColorBrewer)
-library(raster)
-library(abdiv)
-library(tidyverse)
-```
-
-```{r}
+# Loading data ---------------------------------------------------------------
 
 # Biomass index (data from Lindmark 2023, specific for subdiv 25-28)
-cod_fle_index <- read_rds("../data/cod_fle_index.rds")
+cod_fle_index <- read_rds(here("data", "cod_fle_index.rds"))
 
 # Cod and flounder historical data of body size development
-cod_h <- read_rds("../data/cod_cpue_length_historical.rds") |>
+cod_h <- read_rds(here("data", "cod_cpue_length_historical.rds")) |>
   filter(sub_div %in% c(25:28) &
-           (year >= 1978 & year <= 2015) & 
-           quarter %in% c(1, 4) & 
-           !is.na(length_class)
-  ) |>
-  summarise(length_bio_dens = sum(biomass_density),
-            .by = c(year, length_class, sub_div)) |> 
-  mutate(species = "cod") |> 
-  arrange(year, length_class)
-
-cod_n <- read_rds("../data/cod_cpue_length.rds") |>
-  filter(sub_div %in% c(25:28) & 
-           year >= 2016 & 
+           (year >= 1978 & year <= 2015) &
            quarter %in% c(1, 4) &
            !is.na(length_class)
   ) |>
-  summarise(length_bio_dens = sum(biomass_density), 
-            .by = c(year, length_class)) |> 
-  mutate(species = "cod") |> 
+  summarise(length_bio_dens = sum(biomass_density),
+            .by = c(year, length_class, sub_div)) |>
+  mutate(species = "cod") |>
   arrange(year, length_class)
 
-fle_h <- read_rds("../data/fle_cpue_length_historical.rds") |>
-  filter(sub_div %in% c(25:28) & 
-           (year >= 1978 & year <= 2015) & 
+cod_n <- read_rds(here("data", "cod_cpue_length.rds")) |>
+  filter(sub_div %in% c(25:28) &
+           year >= 2016 &
+           quarter %in% c(1, 4) &
+           !is.na(length_class)
+  ) |>
+  summarise(length_bio_dens = sum(biomass_density),
+            .by = c(year, length_class)) |>
+  mutate(species = "cod") |>
+  arrange(year, length_class)
+
+fle_h <- read_rds(here("data", "fle_cpue_length_historical.rds")) |>
+  filter(sub_div %in% c(25:28) &
+           (year >= 1978 & year <= 2015) &
            quarter %in% c(1, 4) &
            !is.na(length_class)) |>
   summarise(length_bio_dens = sum(biomass_density),
-            .by = c(year, length_class)) |> 
-  mutate(species = "flounder") |> 
+            .by = c(year, length_class)) |>
+  mutate(species = "flounder") |>
   arrange(year, length_class)
 
-fle_n <- read_rds("../data/fle_cpue_length.rds") |>
-  filter(sub_div %in% c(25:28) & 
-           year >= 2016 & 
+fle_n <- read_rds(here("data", "fle_cpue_length.rds")) |>
+  filter(sub_div %in% c(25:28) &
+           year >= 2016 &
            quarter %in% c(1, 4) &
            !is.na(length_class)) |>
   summarise(length_bio_dens = sum(biomass_density),
-            .by = c(year, length_class)) |> 
-  mutate(species = "flounder") |> 
+            .by = c(year, length_class)) |>
+  mutate(species = "flounder") |>
   arrange(year, length_class)
 
 cod_fle_size <- bind_rows(cod_h, cod_n, fle_h, fle_n)
 
 
-
 # 2024-10-27 stomach content data
-new_stom_data <- read_rds("../data/stomachs_CodFlecoevo_v2.rds") %>%
+new_stom_data <- read_rds(here("data", "stomachs_CodFlecoevo_v2.rds")) %>%
   mutate(prey_weight_tot = rowSums(.[3:17])) |>
   # Remove cod with empty stomachs:
   filter(prey_weight_tot > 0) |>
@@ -100,18 +81,14 @@ new_stom_data <- read_rds("../data/stomachs_CodFlecoevo_v2.rds") %>%
 
 # Which year brackets to aggregate:
 year_brackets <- c(1962, 1978, 1990, 2000, 2008, 2014, 2023)
-```
 
 
+# Body length and biomass (overview panels A-B) -----------------------------
 
-## Body size distribution (Figure 2)
+# Mean and 95-percentile body length data for cod and flounder, for the years
+# 1978-2023.
 
-Mean and 95-percentile body length data for cod and flounder (shown below with the biomass figure).
-
-Includes years 1978-2023.
-
-```{r}
-# Total density of hauls, used to calculate proportional density 
+# Total density of hauls, used to calculate proportional density
 dens_prop <- cod_fle_size |>
   mutate(tot_density = sum(length_bio_dens),
          .by = c(year, species)) |>
@@ -137,35 +114,30 @@ gg_size_change <- dens_95 |>
   left_join(dens_mean, by = join_by(year, species)) |>
   rename(p95_length = length_class,
          mean_length = meanlength) |>
-  pivot_longer(cols = c(p95_length, mean_length), 
-               names_to = "length_var", 
+  pivot_longer(cols = c(p95_length, mean_length),
+               names_to = "length_var",
                values_to = "length_val") |>
   mutate(length_var = case_when(
       length_var == "mean_length" ~ "Mean",
       length_var == "p95_length"  ~ "95 percentile"
   )) |>
-  mutate(species = str_to_title(species)) |> 
+  mutate(species = str_to_title(species)) |>
   ggplot() +
   aes(x = year, y = length_val, color = length_var) +
   geom_point() +
   geom_smooth(formula = y~poly(x,2), method = "lm", se = FALSE) +
   scale_color_manual(values = c(brewer.pal(n = 8, name = "Dark2")[2:3])) +
-  facet_wrap(. ~ species, scales = "free_y") + 
+  facet_wrap(. ~ species, scales = "free_y") +
   labs(x = "Year", y = "Length (cm)", color = "Length variable") +
   theme_bw() +
   theme(panel.grid = element_blank(),
         strip.background = element_rect(fill = "white", colour = "black"),
         legend.position = "bottom",
-        legend.margin = margin(t = -10), 
+        legend.margin = margin(t = -10),
         strip.text = element_blank())
-```
 
-Biomass estimates based on Lindmark 2023, years covering 1993-2019 for subdivision 25-28.
-
-```{r}
-#| fig-width: 6
-#| fig-height: 6
-#| out-width: 80%
+# Biomass estimates based on Lindmark 2023, years covering 1993-2019 for
+# subdivision 25-28.
 
 gg_biomass <- cod_fle_index |>
   ggplot(aes(x = year, y = est_t/1000, ymax = upr_t/1000, ymin = lwr_t/1000)) +
@@ -182,32 +154,19 @@ gg_biomass <- cod_fle_index |>
         axis.ticks.x = element_blank())
 
 
-# plot_grid(
-#   gg_biomass, gg_size_change, 
-#   ncol = 1, 
-#   rel_heights = c(0.45,0.55)#, 
-#   #labels = c("A", "B")
-# )
-```
+# Stomach content data -------------------------------------------------------
 
-
-
-## Cod and flounder diet
-
-Cod diet includes years 1963--2023. Flounder diet limited to years 2015-2023. Testing each year interval separately, aggregating weights for each type of food from year to interval, and then calculates the proportion of each diet type for each size class. Further divided into first and fourth quarters.
-
-Count data of number of cod stomach samples per size class:
-
-```{r}
-#| fig-width: 9
-#| fig-height: 9
-#| out-width: 100%
+# Cod diet includes years 1963-2023. Flounder diet limited to years
+# 2015-2023. Testing each year interval separately, aggregating weights for
+# each type of food from year to interval, and then calculates the proportion
+# of each diet type for each size class. Further divided into first and
+# fourth quarters.
 
 cod_length_categories <- c(-Inf, 10, 15, 20, 25, 30, 40, 50, Inf)
 fle_length_categories <- c(-Inf, 20, 30, Inf)
 
-
-new_stom_data |> 
+# Number of stomach samples per year and size class:
+fig_stomach_counts <- new_stom_data |>
   mutate(predator_length_class = ifelse(
     predator_code == "COD",
     paste0("cod_", cut(pred_length, cod_length_categories)),
@@ -236,12 +195,12 @@ new_stom_data |>
     predator_code == "COD" ~ "Cod",
     predator_code == "FLE" ~ "Flounder"
   )) |>
-  group_by(predator_code, year, quarter) |> 
-  count(predator_length_class) |> 
-  ggplot(aes(x = year, y = n, fill = predator_length_class)) + 
-  geom_col(position = "stack") + 
+  group_by(predator_code, year, quarter) |>
+  count(predator_length_class) |>
+  ggplot(aes(x = year, y = n, fill = predator_length_class)) +
+  geom_col(position = "stack") +
   scale_fill_brewer(palette = "Paired") +
-  scale_x_continuous(breaks = scales::extended_breaks(n = 60  / 5), 
+  scale_x_continuous(breaks = scales::extended_breaks(n = 60  / 5),
                      expand = expansion(add = 0.5)) +
   facet_grid(quarter ~ predator_code, scales = "free_x", space = "free_x") +
   labs(fill = "Length (cm)", x = "Year", y = "Number of stomach samples") +
@@ -250,18 +209,16 @@ new_stom_data |>
         strip.background = element_rect(fill = "white", colour = "black"),
         axis.text.x = element_text(angle = 35, hjust = 1, vjust = 1),
         legend.position = "bottom")
-```
 
-Stomach data visualization:
+ggsave(here("figures", "fig-stomach-sample-counts.pdf"),
+       fig_stomach_counts, width = 9, height = 9, device = cairo_pdf)
 
-```{r}
-#| fig-width: 12
-#| fig-height: 6.4
-#| out-width: 100%
+# Dietary proportions per predator size class and period, with the number of
+# stomachs sampled shown above each bar:
 
-#For cleaner naming of some plots
+# For cleaner naming of some plots
 stomLabelling <- function(df) {
-  df |> 
+  df |>
     mutate(predator_length_class = case_when(
       predator_length_class == "flounder_(-Inf,20]" ~ "< 20",
       predator_length_class == "flounder_(20,30]" ~ "20-30",
@@ -294,9 +251,9 @@ stomLabelling <- function(df) {
 }
 
 
-stom_count_data <- new_stom_data |> 
+stom_count_data <- new_stom_data |>
   mutate(year_agg = as.character(cut(year, year_brackets, dig.lab = 10))) |>
-  mutate(quarter = quarter(month)) |> 
+  mutate(quarter = quarter(month)) |>
   filter(quarter %in% c(1, 4)) |>
   mutate(predator_length_class = ifelse(
     predator_code == "COD",
@@ -306,18 +263,16 @@ stom_count_data <- new_stom_data |>
   dplyr::select(predator_code, year_agg, quarter, predator_length_class, pred_ID) |>
   distinct() |>
   group_by(predator_code, year_agg, quarter, predator_length_class) |>
-  count() |> 
+  count() |>
   ungroup() |>
   stomLabelling()
 
-
-
-new_stom_data |> 
+fig_stomach_diet <- new_stom_data |>
   pivot_longer(cols = 3:17,
                names_to = "species_group",
                values_to = "prey_weight") |>
   mutate(year_agg = as.character(cut(year, year_brackets, dig.lab = 10))) |>
-  mutate(quarter = quarter(month)) |> 
+  mutate(quarter = quarter(month)) |>
   filter(quarter %in% c(1, 4)) |>
   mutate(predator_length_class = ifelse(
     predator_code == "COD",
@@ -328,12 +283,12 @@ new_stom_data |>
     prey_weight_rel = prey_weight / prey_weight_tot,
     .by = c(pred_ID, predator_code, year_agg, quarter,
             predator_length_class)
-  ) |> 
+  ) |>
   summarise(
     prey_rel_mean = sum(prey_weight_rel, na.rm = TRUE),
     .by = c(predator_code, year_agg, quarter,
             predator_length_class, species_group)
-  ) |> 
+  ) |>
   mutate(
     prey_rel_norm = prey_rel_mean / sum(prey_rel_mean, na.rm = TRUE),
     .by = c(predator_code, year_agg, quarter, predator_length_class)
@@ -359,27 +314,22 @@ new_stom_data |>
   labs(fill = "Species Group",
        x = "Predator Length Class",
        y = "Stomach content dietary proportions")
-```
+
+ggsave(here("figures", "fig-stomach-diet-composition.pdf"),
+       fig_stomach_diet, width = 12, height = 6.4, device = cairo_pdf)
 
 
+# Cod diet composition (overview panel C) ------------------------------------
 
-## Dietary fish/invertebrate proportions (Figure 3)
-
-Follows cod's dietary proportion of fish and invertebrates over the years 1993-2023.
-
-Cod dietary transition from invertebrates to fish diet over time, divided in distinct cod length classes:
-
-```{r}
-#| fig-width: 7
-#| fig-height: 4
-#| out-width: 100%
+# Cod dietary transition from invertebrates to fish diet over time, divided
+# into distinct cod length classes.
 
 cod_length_categories_coarse <- c(10, 20, 25, 30, 40, 50, Inf)
 
 gg_diet <- new_stom_data |>
   mutate(year_agg = as.character(cut(year, year_brackets, dig.lab = 10))) |>
-  mutate(quarter = lubridate::quarter(month)) |> 
-  filter(quarter %in% c(1, 4) & 
+  mutate(quarter = lubridate::quarter(month)) |>
+  filter(quarter %in% c(1, 4) &
            pred_length > 10 & predator_code == "COD") |>
   mutate(predator_length_class = ifelse(
     predator_code == "COD",
@@ -399,7 +349,7 @@ gg_diet <- new_stom_data |>
     invert = invert / (invert + fish),
     fish = 1 - invert,
     .by = c(year, predator_length_class)
-  ) |> 
+  ) |>
   summarise(
     invert = sum(invert, na.rm = TRUE),
     fish = sum(fish, na.rm = TRUE),
@@ -408,10 +358,10 @@ gg_diet <- new_stom_data |>
   mutate(
     invert_prop = invert / (invert + fish),
     fish_prop = fish / (invert + fish)
-  ) |> 
-  pivot_longer(cols = invert_prop | fish_prop, 
-               names_to = "prey", 
-               values_to = "weight_prop") |> 
+  ) |>
+  pivot_longer(cols = invert_prop | fish_prop,
+               names_to = "prey",
+               values_to = "weight_prop") |>
   mutate(predator_length_class = case_when(
     predator_length_class == "cod_(-Inf,10]" ~ "< 10",
     predator_length_class == "cod_(10,20]" ~ "10-20",
@@ -429,7 +379,7 @@ gg_diet <- new_stom_data |>
   geom_smooth(formula = y ~ s(x, k = 4), method = "gam", se = FALSE) +
   geom_point() +
   scale_color_manual(values = c("steelblue", "darkgoldenrod2")) +
-  facet_wrap(predator_length_class ~ ., scales = "fixed") + 
+  facet_wrap(predator_length_class ~ ., scales = "fixed") +
   theme_bw() +
   theme(panel.grid = element_blank(),
         strip.background = element_rect(fill = "white", colour = "black"),
@@ -438,21 +388,22 @@ gg_diet <- new_stom_data |>
   labs(x = "Year",
        y = "Dietary weight proportion",
        color = "Prey type ")
-```
 
 
+# Horn-Morisita dietary distance (overview panel D) -------------------------
 
-## Horn-Morisita Distance index (Figure 4)
-
-Morisita distance index value ranges 0-1, with 0 being identical and 1 fully different diets. Uses pairwise comparisons of two sets of vectors. *Horn* version to account for values being proportions instead of count data, as in our case with stomach content weight. Mind that year facets only apply to cod diet; flounder diet is fixed to years 2015-2022 due to not being sampled prior.
-
-```{r}
+# Morisita distance index value ranges 0-1, with 0 being identical and 1
+# fully different diets. Uses pairwise comparisons of two sets of vectors.
+# *Horn* version to account for values being proportions instead of count
+# data, as in our case with stomach content weight. Mind that year facets
+# only apply to cod diet; flounder diet is fixed to years 2015-2022 due to
+# not being sampled prior.
 new_stom_df <- new_stom_data |>
   pivot_longer(cols = 3:17,
                names_to = "species_group",
                values_to = "prey_weight") |>
   mutate(year_agg = as.character(cut(year, year_brackets, dig.lab = 10))) |>
-  mutate(quarter = quarter(month)) |> 
+  mutate(quarter = quarter(month)) |>
   filter(quarter %in% c(1, 4)) |>
   mutate(predator_length_class = ifelse(
     predator_code == "COD",
@@ -463,12 +414,12 @@ new_stom_df <- new_stom_data |>
     prey_weight_rel = prey_weight / prey_weight_tot,
     .by = c(pred_ID, predator_code, year_agg, quarter,
             predator_length_class)
-  ) |> 
+  ) |>
   summarise(
     prey_rel_mean = sum(prey_weight_rel, na.rm = TRUE),
     .by = c(predator_code, year_agg, quarter,
             predator_length_class, species_group)
-  ) |> 
+  ) |>
   mutate(
     prey_rel_norm = prey_rel_mean / sum(prey_rel_mean, na.rm = TRUE),
     .by = c(predator_code, year_agg, quarter, predator_length_class)
@@ -476,7 +427,7 @@ new_stom_df <- new_stom_data |>
 
 MoriExe <- function(x1, x2){
   horn_morisita(
-    x1 |> arrange(species_group) |> pull(w_sum), 
+    x1 |> arrange(species_group) |> pull(w_sum),
     x2 |> arrange(species_group) |> pull(w_sum)
   ) |>
     round(3)
@@ -484,15 +435,15 @@ MoriExe <- function(x1, x2){
 
 # Data to combine with the stomach data to add missing prey items
 # (and set weight to 0)
-all_sp_groups <- new_stom_df |> 
+all_sp_groups <- new_stom_df |>
   filter(!is.na(species_group)) |>
   distinct(species_group) |>
   mutate(w_sum = 0)
 
 # Year intervals to manually add to flounder's missing intervals
 # (while keeping weights as during 2015-2020)
-all_year_agg <- new_stom_df |> 
-  distinct(year_agg) |>  
+all_year_agg <- new_stom_df |>
+  distinct(year_agg) |>
   pull(year_agg)
 
 # If a predator of a specific time period and size class is
@@ -515,16 +466,16 @@ w_empty <- new_stom_df |>
 
 # Set up the first half of the tibble, with time data and
 # summarized prey weight information
-tmp_half <- 
-  new_stom_df |> 
+tmp_half <-
+  new_stom_df |>
   rename(w_sum = prey_rel_norm) |>
-  filter(!is.na(species_group)) |> 
-  group_by(predator_code) |> 
+  filter(!is.na(species_group)) |>
+  group_by(predator_code) |>
   nest() |>
   ungroup() |>
   slice(c(1, rep(2, each = 6))) |> # Manually duplicate flounder instances
   mutate(.r = 1:n()) |>
-  unnest(data) |> 
+  unnest(data) |>
   mutate(year_agg = case_when(
     .r == 1 ~ year_agg, # (leave cod data as is)
     .r == 2 ~ "(1962,1978]", # properly attribute time periods for flounder duplicates
@@ -544,9 +495,9 @@ tmp_half <-
   rename(w_sum = w_sum.x) |>
   # Set missing prey stomach weight to zero:
   mutate(w_sum = ifelse(is.na(w_sum), 0, w_sum)) |>
-  arrange(year_agg, quarter, predator_length_class) |> 
+  arrange(year_agg, quarter, predator_length_class) |>
   ungroup() |>
-  group_by(predator_length_class, year_agg, quarter) |> 
+  group_by(predator_length_class, year_agg, quarter) |>
   nest() # nest stomach weights
 
 # Use crossing() to generate tibble with all combinations
@@ -572,7 +523,7 @@ mori_fn <- tmp_half |>
            str_detect(predator_length_class.y, "flounder")) |>
   mutate(mori_value = map2_dbl(data.x, data.y, MoriExe))
 
-mori_df <- mori_fn |> 
+mori_df <- mori_fn |>
   rename(flounder = predator_length_class.y,
          cod = predator_length_class.x) |>
   mutate(flounder = case_when(
@@ -601,16 +552,10 @@ mori_df <- mori_fn |>
   mutate(quarter.x = case_when(
     quarter.x == "1" ~ "Q1",
     quarter.x == "4" ~ "Q4"
-  )) 
-```
+  ))
 
-## Empirical overview
 
-```{r}
-#| label: fig-empirical-overview
-#| fig-width: 7.09
-#| fig-height: 8.86
-#| out-width: 100%
+# Assembling the overview figure ---------------------------------------------
 
 # Common layout for figs.
 theme_manuscript <- function() {
@@ -826,36 +771,13 @@ fig_empirical <- cowplot::plot_grid(
   rel_heights = c(1.20, 1.05, 0.90)
 )
 
-fig_empirical
-```
+ggsave(here("figures", "fig-empirical-overview.pdf"), fig_empirical,
+       width = 180, height = 225, units = "mm",
+       device = cairo_pdf, bg = "white")
 
-## Supplement: first-quarter dietary distance
 
-```{r}
-#| label: fig-mori-first-quarter
-#| fig-width: 7.09
-#| fig-height: 2.85
-#| out-width: 100%
+# Supplement: first-quarter dietary distance ---------------------------------
 
-fig_mori_q1
-```
-
-```{r merged-save}
-# dir.create("../figures", showWarnings = FALSE)
-# 
-# ggsave(
-#   "../figures/empirical_overview.pdf",
-#   plot = fig_empirical,
-#   width = 180, height = 225, units = "mm",
-#   device = grDevices::cairo_pdf,
-#   bg = "white"
-# )
-# 
-# ggsave(
-#   "../figures/dietary_distance_first_quarter.pdf",
-#   plot = fig_mori_q1,
-#   width = 180, height = 72.4, units = "mm",
-#   device = grDevices::cairo_pdf,
-#   bg = "white"
-# )
-```
+ggsave(here("figures", "fig-SI-dietary-distance-Q1.pdf"), fig_mori_q1,
+       width = 180, height = 72.4, units = "mm",
+       device = cairo_pdf, bg = "white")

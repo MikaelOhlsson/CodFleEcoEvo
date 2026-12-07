@@ -14,5 +14,4 @@
 *.html
 *.HTML
 */rstudio
-*.Rproj
 .Rproj.user

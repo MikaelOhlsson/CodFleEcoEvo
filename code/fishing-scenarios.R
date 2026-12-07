@@ -1,30 +1,14 @@
-# Generate Figure 1 of the main text in full
-# Run from the repository root; the figure is saved to figures/.
+# Figure 1 of the main text: conceptual figure of the model.
+# The figure is saved as figures/fig-fishing-scenarios.pdf. A companion figure
+# (not in the manuscript) is saved as figures/fig-fishing-intensities.pdf.
 
 library(tidyverse) # Efficient data manipulation and plotting
 library(patchwork) # Joining plots in a grid
 library(nleqslv)   # Nonlinear equation solver (for computing equilibria)
+library(here)      # Paths relative to the project root
 
 
-# Model --------------------------------------------------------------------
-
-selection <- function(m, mF = 0, rho = 5, s = 0.5, sF = 0.5, theta = 5,
-                      zstar = 1, eta = 0, phi = 1, tau = 0.5, kappa = 2,
-                      zeta = 1, nu = 1.5, Fpop = 12, w = 0.33,
-                      alpha0 = 1/sqrt(2), alphaI = 0.5) {
-  list(
-    growth = (2*rho*s^2 / theta^2) * (zstar - m),
-    fishing = -eta*s^2 / sqrt(pi*(2*s^2 + tau^2)) *
-      exp(-(m - phi)^2 / (2*s^2 + tau^2)),
-    hypoxia = -kappa*s^2 / sqrt(pi*(2*s^2 + nu^2)) *
-      exp(-(m - zeta)^2 / (2*s^2 + nu^2)),
-    competition = -s^2*Fpop*alpha0*alphaI*(mF - m) /
-      sqrt(2*pi * (s^2 + sF^2 + w^2)^3) *
-      exp(-(m - mF)^2 / (2 * (s^2 + sF^2 + w^2)))
-  )
-}
-
-dmdt <- function(m, h2 = 0.5, ...) h2 * reduce(selection(m, ...), `+`)
+source(here("code", "model.R")) # selection(), dmdt(), and parameter values
 
 
 # Equilibria ---------------------------------------------------------------
@@ -84,9 +68,10 @@ read_icon <- function(file, color, flip = FALSE) {
   img
 }
 
-icon_cod <- read_icon("figures/icons/cod.png", col_cod_icon)
-icon_flounder <- read_icon("figures/icons/flounder.png", col_flounder_icon,
-                           flip = TRUE) # Flip to face the same way as cod
+icon_cod <- read_icon(here("figures", "icons", "cod.png"), col_cod_icon)
+# Flounder is flipped to face the same way as cod:
+icon_flounder <- read_icon(here("figures", "icons", "flounder.png"),
+                           col_flounder_icon, flip = TRUE)
 
 # Place an image centred at (x, y), with a given width in data units; its
 # height follows from the aspect ratio of the image
@@ -274,4 +259,37 @@ fig1 <-
         plot.tag = element_text(hjust = 0, vjust = 1))
 
 # cairo_pdf renders the semi-transparent silhouettes correctly:
-ggsave("figures/fig1.pdf", fig1, width = 6.5, height = 7.8, device = cairo_pdf)
+ggsave(here("figures", "fig-fishing-scenarios.pdf"), fig1,
+       width = 6.5, height = 7.8, device = cairo_pdf)
+
+
+# Companion figure: three fishing intensities ------------------------------
+
+# How a gradual increase in fishing makes the rightmost two equilibria of
+# panel B disappear in a saddle-node bifurcation (not in the manuscript)
+
+fig_intensities <-
+  tibble(m = seq(-2.0, 2.0, l = 201)) |>
+  mutate(nofishing = dmdt(m, eta = 0),
+         fishing = dmdt(m, eta = 1.5),
+         intfishing = dmdt(m, eta = 3)) |>
+  pivot_longer(cols = contains("fishing")) |>
+  mutate(name = case_when(
+    name == "nofishing"  ~ "bold(A)~-~No~fishing~(eta == 0)",
+    name == "fishing"    ~ "bold(B)~-~Some~fishing~(eta == 1.5)",
+    name == "intfishing" ~ "bold(C)~-~Intense~fishing~(eta == 3)"
+  )) |>
+  ggplot(aes(x = m, y = value)) +
+  geom_line(colour = col_cod) +
+  geom_hline(yintercept = 0, alpha = 0.4, linetype = "dashed") +
+  labs(x = expression(paste("Body size (", mu, ")")),
+       y = expression(paste("Body size rate of change (d", mu/d, "t)"))) +
+  scale_y_continuous(limits = c(-0.2, 0.2)) +
+  facet_grid(. ~ name, labeller = label_parsed) +
+  theme_bw() +
+  theme(panel.grid = element_blank(),
+        axis.text = element_blank(),
+        axis.ticks = element_blank())
+
+ggsave(here("figures", "fig-fishing-intensities.pdf"), fig_intensities,
+       width = 7.25, height = 3, device = cairo_pdf)
