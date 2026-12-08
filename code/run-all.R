@@ -10,7 +10,8 @@ scripts <- c(
   "functional-forms.R",
   "parameter-sweeps.R",
   "feedback-model.R",
-  "empirical-data.R"
+  "empirical-data.R",
+  "ices-map.R"
 )
 
 for (script in scripts) {
